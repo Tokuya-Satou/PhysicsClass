@@ -3,6 +3,9 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 from matplotlib.widgets import Button
 
+# 日本語フォントの設定 (Windows用)
+plt.rcParams['font.family'] = 'Yu Gothic'
+
 # --- 物理量の設定 ---
 A = 1.0       # 振幅 (Amplitude)
 lam = 4.0     # 波長 (Wavelength)
@@ -29,9 +32,9 @@ def get_wave_y(x, t):
 line, = ax.plot(x, get_wave_y(x, t), lw=2, color='blue')
 ax.set_ylim(-1.5 * A, 1.5 * A)
 ax.set_xlim(0, 10)
-ax.set_title("1D Sine Wave Animation")
-ax.set_xlabel("Position x [m]")
-ax.set_ylabel("Displacement y [m]")
+ax.set_title("正弦波のアニメーション")
+ax.set_xlabel("位置 x [m]")
+ax.set_ylabel("変位 y [m]")
 ax.grid(True)
 
 # 時間を表示するテキスト
@@ -40,6 +43,9 @@ time_text = ax.text(0.02, 0.90, '', transform=ax.transAxes, fontsize=12)
 # --- アニメーションの制御変数 ---
 is_playing = True
 
+# Snapshot ボタンで残した波形（残像）のリスト
+snapshots = []
+
 # --- アニメーション更新用関数 ---
 def update(frame):
     global t, is_playing
@@ -47,7 +53,7 @@ def update(frame):
         t += dt
         # グラフデータの更新
         line.set_ydata(get_wave_y(x, t))
-        time_text.set_text(f'Time = {t:.2f} s')
+        time_text.set_text(f'時刻 t = {t:.2f} s')
     return line, time_text
 
 # アニメーションの作成（intervalはミリ秒単位で更新間隔を指定）
@@ -55,58 +61,78 @@ ani = FuncAnimation(fig, update, frames=None, interval=50, blit=False, cache_fra
 
 # --- ボタンの作成と配置 ---
 # 左から順に [left, bottom, width, height] で指定
-ax_play  = plt.axes([0.10, 0.05, 0.14, 0.075])
-ax_stop  = plt.axes([0.26, 0.05, 0.14, 0.075])
-ax_prev  = plt.axes([0.42, 0.05, 0.14, 0.075])
-ax_next  = plt.axes([0.58, 0.05, 0.14, 0.075])
-ax_reset = plt.axes([0.74, 0.05, 0.14, 0.075]) # 追加: リセットボタン
+ax_toggle = plt.axes([0.07, 0.05, 0.13, 0.075]) # 再生/停止の切り替え
+ax_prev  = plt.axes([0.215, 0.05, 0.13, 0.075])
+ax_next  = plt.axes([0.36, 0.05, 0.13, 0.075])
+ax_reset = plt.axes([0.505, 0.05, 0.13, 0.075])
+ax_snap  = plt.axes([0.65, 0.05, 0.13, 0.075]) # 波形を残す
+ax_clear = plt.axes([0.795, 0.05, 0.13, 0.075]) # 残した波形を消す
 
-btn_play  = Button(ax_play, 'Play')
-btn_stop  = Button(ax_stop, 'Stop')
-btn_prev  = Button(ax_prev, '< Step')
-btn_next  = Button(ax_next, 'Step >')
-btn_reset = Button(ax_reset, 'Reset')
+# 再生中は「停止」、停止中は「再生」と表示する
+btn_toggle = Button(ax_toggle, '停止')
+btn_prev  = Button(ax_prev, '◀ 戻る')
+btn_next  = Button(ax_next, '進む ▶')
+btn_reset = Button(ax_reset, 'リセット')
+btn_snap  = Button(ax_snap, '波形を残す')
+btn_clear = Button(ax_clear, '残像を消す')
 
 # --- ボタンクリック時のコールバック関数 ---
-def play(event):
+def set_playing(playing):
+    # 再生状態を切り替え、ボタンの表示もそろえる
     global is_playing
-    is_playing = True
+    is_playing = playing
+    btn_toggle.label.set_text('停止' if playing else '再生')
+    fig.canvas.draw_idle()
 
-def stop(event):
-    global is_playing
-    is_playing = False
+def toggle_play(event):
+    set_playing(not is_playing)
 
 def prev_step(event):
     global t, is_playing
-    is_playing = False  # コマ送り時は自動再生を停止
+    set_playing(False)  # コマ送り時は自動再生を停止
     t -= dt
     if t < 0:
         t = 0
     line.set_ydata(get_wave_y(x, t))
-    time_text.set_text(f'Time = {t:.2f} s')
+    time_text.set_text(f'時刻 t = {t:.2f} s')
     fig.canvas.draw_idle()
 
 def next_step(event):
     global t, is_playing
-    is_playing = False  # コマ送り時は自動再生を停止
+    set_playing(False)  # コマ送り時は自動再生を停止
     t += dt
     line.set_ydata(get_wave_y(x, t))
-    time_text.set_text(f'Time = {t:.2f} s')
+    time_text.set_text(f'時刻 t = {t:.2f} s')
     fig.canvas.draw_idle()
 
 def reset(event):
     global t, is_playing
-    is_playing = False  # リセット時は自動再生を停止
+    set_playing(False)  # リセット時は自動再生を停止
     t = 0.0
+    clear_snapshots(None)  # リセット時は残像も消す
     line.set_ydata(get_wave_y(x, t))
-    time_text.set_text(f'Time = {t:.2f} s')
+    time_text.set_text(f'時刻 t = {t:.2f} s')
+    fig.canvas.draw_idle()
+
+def snapshot(event):
+    # 現在の波形を灰色の線として残す（現在の波より奥に描く）
+    snap, = ax.plot(x, get_wave_y(x, t), lw=1.5, color='gray', alpha=0.6, zorder=1)
+    snapshots.append(snap)
+    fig.canvas.draw_idle()
+
+def clear_snapshots(event):
+    # 残した波形をすべて消す
+    for snap in snapshots:
+        snap.remove()
+    snapshots.clear()
     fig.canvas.draw_idle()
 
 # ボタンと関数を紐付け
-btn_play.on_clicked(play)
-btn_stop.on_clicked(stop)
+btn_toggle.on_clicked(toggle_play)
 btn_prev.on_clicked(prev_step)
 btn_next.on_clicked(next_step)
 btn_reset.on_clicked(reset)
+btn_snap.on_clicked(snapshot)
+btn_clear.on_clicked(clear_snapshots)
 
 plt.show()

@@ -18,6 +18,7 @@ set isosamples 1000
 set samples 1000
 set pm3d depthorder
 unset colorbox
+unset ztics
 
 set term gif animate delay 5 size 1280,960
 set output "kansho02-2.gif"
@@ -27,7 +28,7 @@ set output "kansho02-2.gif"
 
 do for [i=1:flamerate] {
 move = i/(flamerate*f)
-splot sin(w*move-k*sqrt((x-s1)**2+y**2)) - sin(w*move-k*sqrt((x+s1)**2+y**2)) with pm3d title ""
+splot sin(w*move-k*sqrt((x-s1)**2+y**2)) + sin(w*move-k*sqrt((x+s1)**2+y**2)) with pm3d title ""
 }
 
 set output 

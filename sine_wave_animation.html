@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正弦波のアニメーション</title>
+<style>
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+    background: #fff;
+    color: #222;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+  }
+  .wrap { width: 100%; max-width: 900px; }
+  canvas { width: 100%; height: auto; display: block; }
+  .buttons {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  button {
+    font-size: 16px;
+    padding: 8px 18px;
+    min-width: 100px;
+    border: 1px solid #999;
+    border-radius: 4px;
+    background: #f2f2f2;
+    cursor: pointer;
+  }
+  button:hover { background: #e2e2e2; }
+  button:active { background: #d0d0d0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <canvas id="cv" width="800" height="450"></canvas>
+  <div class="buttons">
+    <button id="toggle">停止</button>
+    <button id="prev">◀ 戻る</button>
+    <button id="next">進む ▶</button>
+    <button id="reset">リセット</button>
+    <button id="snap">波形を残す</button>
+    <button id="clear">残像を消す</button>
+  </div>
+</div>
+
+<script>
+// --- 物理量の設定 ---
+const A = 1.0;        // 振幅
+const lam = 4.0;      // 波長
+const T = 2.0;        // 周期
+const v = lam / T;    // 波の速さ
+const k = 2 * Math.PI / lam;      // 波数
+const omega = 2 * Math.PI / T;    // 角振動数
+
+// --- 空間・時間の設定 ---
+const N = 500;
+const xMin = 0, xMax = 10;
+const yMin = -1.5 * A, yMax = 1.5 * A;
+const dt = 0.05;          // 1コマあたりの時間変化 [s]
+const intervalMs = 50;    // 更新間隔 [ms]
+let t = 0.0;
+let isPlaying = true;
+let snapshots = [];       // Snapshot ボタンで残した波形（残像）
+
+// 波の先端 x = v*t より右側では変位0
+function waveY(x, t) {
+  return x <= v * t ? -A * Math.sin(k * x - omega * t) : 0.0;
+}
+
+// --- 描画 ---
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 800, H = 450;
+const dpr = window.devicePixelRatio || 1;
+cv.width = W * dpr;
+cv.height = H * dpr;
+ctx.scale(dpr, dpr);
+
+const pad = { left: 70, right: 20, top: 40, bottom: 55 };
+const pw = W - pad.left - pad.right;
+const ph = H - pad.top - pad.bottom;
+const sx = x => pad.left + (x - xMin) / (xMax - xMin) * pw;
+const sy = y => pad.top + (yMax - y) / (yMax - yMin) * ph;
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // グリッドと目盛り
+  ctx.font = '13px "Yu Gothic UI", "Hiragino Sans", sans-serif';
+  ctx.fillStyle = '#222';
+  ctx.strokeStyle = '#ddd';
+  ctx.lineWidth = 1;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (let x = 0; x <= 10; x += 2) {
+    ctx.beginPath(); ctx.moveTo(sx(x), pad.top); ctx.lineTo(sx(x), pad.top + ph); ctx.stroke();
+    ctx.fillText(x.toString(), sx(x), pad.top + ph + 6);
+  }
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let i = -3; i <= 3; i++) {
+    const y = i * 0.5;
+    ctx.beginPath(); ctx.moveTo(pad.left, sy(y)); ctx.lineTo(pad.left + pw, sy(y)); ctx.stroke();
+    ctx.fillText(y.toFixed(1), pad.left - 6, sy(y));
+  }
+
+  // 枠
+  ctx.strokeStyle = '#222';
+  ctx.strokeRect(pad.left, pad.top, pw, ph);
+
+  // タイトル・軸ラベル
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '16px "Yu Gothic UI", "Hiragino Sans", sans-serif';
+  ctx.fillText('正弦波のアニメーション', pad.left + pw / 2, pad.top - 14);
+  ctx.font = '14px "Yu Gothic UI", "Hiragino Sans", sans-serif';
+  ctx.fillText('位置 x [m]', pad.left + pw / 2, H - 10);
+  ctx.save();
+  ctx.translate(18, pad.top + ph / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillText('変位 y [m]', 0, 0);
+  ctx.restore();
+
+  // 波
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(pad.left, pad.top, pw, ph);
+  ctx.clip();
+  drawSnapshots();
+  ctx.strokeStyle = 'blue';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let i = 0; i < N; i++) {
+    const x = xMin + (xMax - xMin) * i / (N - 1);
+    const px = sx(x), py = sy(waveY(x, t));
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // 時間表示
+  ctx.textAlign = 'left';
+  ctx.font = '16px "Yu Gothic UI", "Hiragino Sans", sans-serif';
+  ctx.fillStyle = '#222';
+  ctx.fillText(`時刻 t = ${t.toFixed(2)} s`, pad.left + 10, pad.top + 28);
+}
+
+// 残した波形を灰色の線で描く（現在の波より奥）
+function drawSnapshots() {
+  ctx.save();
+  ctx.globalAlpha = 0.6;
+  ctx.strokeStyle = 'gray';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([]);
+  for (const ys of snapshots) {
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) {
+      const x = xMin + (xMax - xMin) * i / (N - 1);
+      const px = sx(x), py = sy(ys[i]);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// --- アニメーション ---
+setInterval(() => {
+  if (isPlaying) {
+    t += dt;
+    draw();
+  }
+}, intervalMs);
+
+// --- ボタン ---
+// 再生/停止の切り替え（再生中は「停止」、停止中は「再生」と表示する）
+const toggleBtn = document.getElementById('toggle');
+function setPlaying(playing) {
+  isPlaying = playing;
+  toggleBtn.textContent = playing ? '停止' : '再生';
+}
+toggleBtn.onclick = () => setPlaying(!isPlaying);
+document.getElementById('prev').onclick = () => {
+  setPlaying(false);
+  t = Math.max(0, t - dt);
+  draw();
+};
+document.getElementById('next').onclick = () => {
+  setPlaying(false);
+  t += dt;
+  draw();
+};
+document.getElementById('reset').onclick = () => {
+  setPlaying(false);
+  t = 0.0;
+  snapshots = [];   // リセット時は残像も消す
+  draw();
+};
+
+// --- 残像 ---
+document.getElementById('snap').onclick = () => {
+  const ys = [];
+  for (let i = 0; i < N; i++) {
+    const x = xMin + (xMax - xMin) * i / (N - 1);
+    ys.push(waveY(x, t));
+  }
+  snapshots.push(ys);
+  draw();
+};
+document.getElementById('clear').onclick = () => {
+  snapshots = [];
+  draw();
+};
+
+draw();
+</script>
+</body>
+</html>
